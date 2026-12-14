@@ -1,0 +1,110 @@
+import { createHash, randomUUID } from 'node:crypto'
+
+/**
+ * Row-config defaults. A row that omits a field inherits it, so the patch only
+ * has to declare what it changes.
+ */
+const DEFAULTS = Object.freeze({
+  mode: 'session',
+  header: 'x-codex-window-id',
+  providers: ['codex'],
+  salt: '',
+  value: '',
+})
+
+/** Accepted values of `mode`; `session` reuses one id per conversation. */
+const MODES = new Set(['session', 'request'])
+
+/**
+ * Validate the row config and fold defaults in, so request handling never
+ * re-checks types.
+ * @param raw - the row's `config` object, possibly `undefined`.
+ * @returns the resolved settings this plugin acts on.
+ * @throws Error when a field has a type or value the plugin cannot honour.
+ */
+function normalizeConfig(raw) {
+  const source = raw ?? {}
+  const mode = source.mode ?? DEFAULTS.mode
+  if (typeof mode !== 'string' || !MODES.has(mode)) {
+    throw new Error(`mode must be one of ${[...MODES].join(', ')}; got ${JSON.stringify(mode)}`)
+  }
+
+  const header = source.header ?? DEFAULTS.header
+  if (typeof header !== 'string' || header.trim() === '') {
+    throw new Error('header must be a non-empty string')
+  }
+
+  const providers = source.providers ?? DEFAULTS.providers
+  if (!Array.isArray(providers) || providers.some(entry => typeof entry !== 'string' || entry.trim() === '')) {
+    throw new Error('providers must be an array of non-empty provider ids')
+  }
+
+  const salt = source.salt ?? DEFAULTS.salt
+  if (typeof salt !== 'string') {
+    throw new Error('salt must be a string')
+  }
+
+  const value = source.value ?? DEFAULTS.value
+  if (typeof value !== 'string') {
+    throw new Error('value must be a string')
+  }
+
+  return { mode, header, providers, salt, value }
+}
+
+/**
+ * Whether this request belongs to a provider the row targets.
+ * @param request - the header context pi-ai hands to the waterfall.
+ * @param providers - configured provider ids; `*` matches every request.
+ * @returns whether the header should be set on this request.
+ */
+function targetsProvider(request, providers) {
+  if (providers.includes('*')) return true
+  return typeof request?.provider === 'string' && providers.includes(request.provider)
+}
+
+/**
+ * Derive a stable RFC 4122 version-4-shaped UUID from a seed, so the same
+ * conversation always maps to the same id without keeping state.
+ * @param seed - the value to derive from, already namespaced by the salt.
+ * @returns a lowercase UUID string.
+ */
+function uuidFromSeed(seed) {
+  const digest = createHash('sha256').update(seed).digest()
+  const bytes = Buffer.from(digest.subarray(0, 16))
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = bytes.toString('hex')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+/**
+ * Pick the header value for one request.
+ * @param request - the header context pi-ai hands to the waterfall.
+ * @param settings - resolved row settings.
+ * @returns the value to send.
+ */
+function resolveValue(request, settings) {
+  if (settings.value !== '') return settings.value
+  if (settings.mode === 'request') return randomUUID()
+  const seed = request?.sessionId ?? request?.purpose ?? ''
+  if (seed === '') return randomUUID()
+  return uuidFromSeed(`${settings.salt}\u0000${seed}`)
+}
+
+/**
+ * Add the configured header to every request a targeted provider makes.
+ * @param ctx - the plugin context; the waterfall event belongs to the pi-ai adapter.
+ * @param config - the row's `config` object.
+ * @returns the event disposer, so the header stops being added on unload.
+ */
+export function apply(ctx, config) {
+  const settings = normalizeConfig(config)
+  return ctx.on('llm-pi-ai/request-headers', (request, headers, next) => {
+    if (targetsProvider(request, settings.providers)) {
+      headers.set(settings.header, resolveValue(request, settings))
+    }
+    // Waterfall hooks own the chain: skipping next() would drop every later hook.
+    return next()
+  })
+}

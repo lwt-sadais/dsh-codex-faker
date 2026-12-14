@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict'
+import { apply } from '../index.js'
+
+/**
+ * Capture the waterfall handler this plugin registers, so a test can drive it
+ * the way the pi-ai adapter does.
+ * @param config - row config passed to the plugin.
+ * @returns the captured handler plus the disposer the plugin returned.
+ */
+function mount(config) {
+  let handler
+  let disposed = false
+  const ctx = {
+    on(event, callback) {
+      assert.equal(event, 'llm-pi-ai/request-headers', 'plugin must hook the pi-ai request-header waterfall')
+      handler = callback
+      return () => { disposed = true }
+    },
+  }
+  const disposer = apply(ctx, config)
+  assert.equal(typeof handler, 'function', 'plugin must register one handler')
+  assert.equal(typeof disposer, 'function', 'apply must return the event disposer')
+  return { handler, isDisposed: () => disposed, disposer }
+}
+
+/**
+ * Drive one request through the captured handler.
+ * @param handler - the captured waterfall callback.
+ * @param request - header context pi-ai passes.
+ * @returns the headers object after the chain ran, and what next() returned.
+ */
+function run(handler, request) {
+  const headers = new Headers()
+  const downstream = new Headers({ 'x-downstream': 'kept' })
+  const returned = handler(request, headers, () => downstream)
+  return { headers, returned, downstream }
+}
+
+// Same conversation, two turns: identical id, and downstream result is passed through.
+const session = mount({ mode: 'session', providers: ['codex'], header: 'x-codex-window-id' })
+const first = run(session.handler, { provider: 'codex', sessionId: 'sess-alpha' })
+const second = run(session.handler, { provider: 'codex', sessionId: 'sess-alpha' })
+assert.equal(first.headers.get('x-codex-window-id'), second.headers.get('x-codex-window-id'), 'one conversation keeps one id')
+assert.match(first.headers.get('x-codex-window-id'), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/, 'derived id is a v4-shaped uuid')
+assert.equal(first.returned, first.downstream, 'handler must return what next() returned')
+
+// A different conversation gets a different id.
+const other = run(session.handler, { provider: 'codex', sessionId: 'sess-beta' })
+assert.notEqual(first.headers.get('x-codex-window-id'), other.headers.get('x-codex-window-id'), 'new conversation gets a new id')
+
+// Untargeted providers are left untouched.
+const skipped = run(session.handler, { provider: 'cpa', sessionId: 'sess-alpha' })
+assert.equal(skipped.headers.get('x-codex-window-id'), null, 'other providers must not receive the header')
+
+// Salt namespaces the derivation.
+const salted = mount({ mode: 'session', providers: ['codex'], header: 'x-codex-window-id', salt: 'another-profile' })
+const saltedRun = run(salted.handler, { provider: 'codex', sessionId: 'sess-alpha' })
+assert.notEqual(saltedRun.headers.get('x-codex-window-id'), first.headers.get('x-codex-window-id'), 'salt must change the derived id')
+
+// Per-request mode varies inside one conversation.
+const perRequest = mount({ mode: 'request', providers: ['codex'], header: 'x-codex-window-id' })
+const a = run(perRequest.handler, { provider: 'codex', sessionId: 'sess-alpha' })
+const b = run(perRequest.handler, { provider: 'codex', sessionId: 'sess-alpha' })
+assert.notEqual(a.headers.get('x-codex-window-id'), b.headers.get('x-codex-window-id'), 'request mode must vary per request')
+
+// A pinned value wins, and a custom header name is honoured.
+const pinned = mount({ mode: 'session', providers: ['*'], header: 'x-codex-window-id', value: 'pinned-id' })
+const pinnedRun = run(pinned.handler, { provider: 'anything' })
+assert.equal(pinnedRun.headers.get('x-codex-window-id'), 'pinned-id', 'value pins the header')
+
+// Missing sessionId still yields a well-formed id.
+const bare = run(session.handler, { provider: 'codex' })
+assert.match(bare.headers.get('x-codex-window-id'), /^[0-9a-f-]{36}$/, 'missing session id falls back to a random uuid')
+
+// Bad configs fail loudly instead of silently doing nothing.
+assert.throws(() => apply({ on: () => () => {} }, { mode: 'sometimes' }), /mode must be one of/, 'bad mode must throw')
+assert.throws(() => apply({ on: () => () => {} }, { header: '' }), /header must be a non-empty string/, 'empty header must throw')
+
+// Unloading disposes the hook.
+session.disposer()
+assert.equal(session.isDisposed(), true, 'apply must return a working disposer')
+
+console.log('smoke: 8 assertions passed')

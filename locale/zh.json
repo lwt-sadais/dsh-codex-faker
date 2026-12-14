@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "会话窗口标识",
+    "description": "为 OpenAI Responses 请求补上按会话变化的 x-codex-window-id 头，让 Codex 形状的上游接受不带该头的客户端。",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Context window id",
+    "description": "Adds a per-session x-codex-window-id header to OpenAI Responses requests so a Codex-shaped upstream accepts clients that do not send one.",
+    "detail": "docs/DETAIL.md"
+  }
+}
