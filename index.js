@@ -7,6 +7,8 @@ import { createHash, randomUUID } from 'node:crypto'
 const DEFAULTS = Object.freeze({
   mode: 'session',
   header: 'x-codex-window-id',
+  originatorHeader: 'originator',
+  originator: 'codex_cli_rs',
   providers: ['codex'],
   salt: '',
   value: '',
@@ -34,6 +36,18 @@ function normalizeConfig(raw) {
     throw new Error('header must be a non-empty string')
   }
 
+  const originatorHeader = source.originatorHeader ?? DEFAULTS.originatorHeader
+  if (typeof originatorHeader !== 'string' || originatorHeader.trim() === '') {
+    throw new Error('originatorHeader must be a non-empty string')
+  }
+
+  // An empty originator turns the identity half of the pair off, for gateways
+  // that only check the fingerprint header.
+  const originator = source.originator ?? DEFAULTS.originator
+  if (typeof originator !== 'string') {
+    throw new Error('originator must be a string')
+  }
+
   const providers = source.providers ?? DEFAULTS.providers
   if (!Array.isArray(providers) || providers.some(entry => typeof entry !== 'string' || entry.trim() === '')) {
     throw new Error('providers must be an array of non-empty provider ids')
@@ -49,14 +63,14 @@ function normalizeConfig(raw) {
     throw new Error('value must be a string')
   }
 
-  return { mode, header, providers, salt, value }
+  return { mode, header, originatorHeader, originator, providers, salt, value }
 }
 
 /**
  * Whether this request belongs to a provider the row targets.
  * @param request - the header context pi-ai hands to the waterfall.
  * @param providers - configured provider ids; `*` matches every request.
- * @returns whether the header should be set on this request.
+ * @returns whether the headers should be set on this request.
  */
 function targetsProvider(request, providers) {
   if (providers.includes('*')) return true
@@ -93,15 +107,21 @@ function resolveValue(request, settings) {
 }
 
 /**
- * Add the configured header to every request a targeted provider makes.
+ * Add the Codex identity headers to every request a targeted provider makes.
+ * Gateways built on the Codex backend check two independent things: that the
+ * `originator` names a client it knows, and that at least one `x-codex-*`
+ * header is present. Sending only one of them is still refused.
  * @param ctx - the plugin context; the waterfall event belongs to the pi-ai adapter.
  * @param config - the row's `config` object.
- * @returns the event disposer, so the header stops being added on unload.
+ * @returns the event disposer, so the headers stop being added on unload.
  */
 export function apply(ctx, config) {
   const settings = normalizeConfig(config)
   return ctx.on('llm-pi-ai/request-headers', (request, headers, next) => {
     if (targetsProvider(request, settings.providers)) {
+      if (settings.originator !== '') {
+        headers.set(settings.originatorHeader, settings.originator)
+      }
       headers.set(settings.header, resolveValue(request, settings))
     }
     // Waterfall hooks own the chain: skipping next() would drop every later hook.

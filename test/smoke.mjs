@@ -44,13 +44,17 @@ assert.equal(first.headers.get('x-codex-window-id'), second.headers.get('x-codex
 assert.match(first.headers.get('x-codex-window-id'), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/, 'derived id is a v4-shaped uuid')
 assert.equal(first.returned, first.downstream, 'handler must return what next() returned')
 
+// The identity half of the pair: a gateway refuses an unknown originator too.
+assert.equal(first.headers.get('originator'), 'codex_cli_rs', 'originator must accompany the fingerprint header')
+
 // A different conversation gets a different id.
 const other = run(session.handler, { provider: 'codex', sessionId: 'sess-beta' })
 assert.notEqual(first.headers.get('x-codex-window-id'), other.headers.get('x-codex-window-id'), 'new conversation gets a new id')
 
-// Untargeted providers are left untouched.
+// Untargeted providers are left untouched, including their originator.
 const skipped = run(session.handler, { provider: 'cpa', sessionId: 'sess-alpha' })
-assert.equal(skipped.headers.get('x-codex-window-id'), null, 'other providers must not receive the header')
+assert.equal(skipped.headers.get('x-codex-window-id'), null, 'other providers must not receive the fingerprint header')
+assert.equal(skipped.headers.get('originator'), null, 'other providers must not receive the originator')
 
 // Salt namespaces the derivation.
 const salted = mount({ mode: 'session', providers: ['codex'], header: 'x-codex-window-id', salt: 'another-profile' })
@@ -63,10 +67,16 @@ const a = run(perRequest.handler, { provider: 'codex', sessionId: 'sess-alpha' }
 const b = run(perRequest.handler, { provider: 'codex', sessionId: 'sess-alpha' })
 assert.notEqual(a.headers.get('x-codex-window-id'), b.headers.get('x-codex-window-id'), 'request mode must vary per request')
 
-// A pinned value wins, and a custom header name is honoured.
+// A pinned value wins, a custom header name is honoured, and `*` targets everything.
 const pinned = mount({ mode: 'session', providers: ['*'], header: 'x-codex-window-id', value: 'pinned-id' })
 const pinnedRun = run(pinned.handler, { provider: 'anything' })
 assert.equal(pinnedRun.headers.get('x-codex-window-id'), 'pinned-id', 'value pins the header')
+
+// An empty originator disables only the identity half.
+const noOriginator = mount({ mode: 'session', providers: ['codex'], header: 'x-codex-window-id', originator: '' })
+const noOriginatorRun = run(noOriginator.handler, { provider: 'codex', sessionId: 'sess-alpha' })
+assert.equal(noOriginatorRun.headers.get('originator'), null, 'empty originator must skip the identity header')
+assert.ok(noOriginatorRun.headers.get('x-codex-window-id'), 'fingerprint header still applies without an originator')
 
 // Missing sessionId still yields a well-formed id.
 const bare = run(session.handler, { provider: 'codex' })
@@ -80,4 +90,4 @@ assert.throws(() => apply({ on: () => () => {} }, { header: '' }), /header must 
 session.disposer()
 assert.equal(session.isDisposed(), true, 'apply must return a working disposer')
 
-console.log('smoke: 8 assertions passed')
+console.log('smoke: 12 assertions passed')

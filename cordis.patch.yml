@@ -1,13 +1,16 @@
 # dsh-codex-window-id — one Host row.
 #
-# The row adds a per-session `x-codex-window-id` header to OpenAI Responses
-# requests. Edit `config` to change the header name, the targeted providers, or
-# the variation granularity; see README.md for every field.
+# The row pairs an `originator` naming a known Codex client with a per-session
+# `x-codex-window-id`, because a Codex-backed gateway checks both: an unknown
+# originator is refused, and so is a request carrying no `x-codex-*` header.
+# Edit `config` to change the header names, the targeted providers, or the
+# variation granularity; see README.md for every field.
 - insert:
     - id: context-window-id
       name: dsh-codex-window-id
       config:
         mode: session
         header: x-codex-window-id
+        originator: codex_cli_rs
         providers:
           - codex
