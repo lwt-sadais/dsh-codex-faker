@@ -1,11 +1,11 @@
-# dsh-context-window-id — one Host row.
+# dsh-codex-window-id — one Host row.
 #
 # The row adds a per-session `x-codex-window-id` header to OpenAI Responses
 # requests. Edit `config` to change the header name, the targeted providers, or
 # the variation granularity; see README.md for every field.
 - insert:
     - id: context-window-id
-      name: dsh-context-window-id
+      name: dsh-codex-window-id
       config:
         mode: session
         header: x-codex-window-id

@@ -1,5 +1,5 @@
 {
-  "name": "dsh-context-window-id",
+  "name": "dsh-codex-window-id",
   "version": "0.1.0",
   "private": true,
   "description": "Adds a per-session x-codex-window-id header to OpenAI Responses routes so Codex-shaped upstreams accept requests from any client.",
@@ -32,7 +32,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/lwt-sadais/dsh-context-window-id.git"
+    "url": "git+https://github.com/lwt-sadais/dsh-codex-window-id.git"
   },
   "keywords": [
     "dsh",
