@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { apply } from '../index.js'
 
 /**
@@ -108,4 +109,12 @@ assert.throws(() => apply({ on: () => () => {} }, { header: '' }), /header must 
 session.disposer()
 assert.equal(session.isDisposed(), true, 'apply must return a working disposer')
 
-console.log('smoke: 18 assertions passed')
+// Both supported DSH lines must be declared with their own prerelease
+// comparator: an open range such as `>=0.2.2-rc.5 <0.4.0` admits `0.3.0` but
+// gates out `0.3.0-rc.1`, and the kernel then refuses to load the bundle at all.
+const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+const engineRange = manifest.engines?.dsh ?? ''
+const declaredLines = engineRange.split('||').map(part => part.trim()).sort()
+assert.deepEqual(declaredLines, ['^0.2.2-rc.5', '^0.3.0-rc.1'], `engines.dsh must declare both supported DSH lines; got ${JSON.stringify(engineRange)}`)
+
+console.log('smoke: 20 assertions passed')

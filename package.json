@@ -1,6 +1,6 @@
 {
   "name": "dsh-codex-faker",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "Adds a Codex originator and a per-session x-codex-window-id header to matching OpenAI Responses routes, so Codex-shaped upstreams accept any client.",
   "license": "MIT",
@@ -25,7 +25,7 @@
     }
   },
   "engines": {
-    "dsh": "^0.3.0-rc.1"
+    "dsh": "^0.2.2-rc.5 || ^0.3.0-rc.1"
   },
   "scripts": {
     "test": "node test/smoke.mjs"

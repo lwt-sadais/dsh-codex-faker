@@ -17,6 +17,22 @@ request, through the `llm-pi-ai/request-headers` waterfall that the pi-ai
 adapter fires. Nothing else changes: no proxy, no base URL rewrite, no header
 hard-coded in a profile.
 
+## Compatibility
+
+`engines.dsh` is `^0.2.2-rc.5 || ^0.3.0-rc.1`, so one build serves both the
+0.2.2 line from `0.2.2-rc.5` up and the 0.3.0 line from `0.3.0-rc.1` up. The
+plugin touches one DSH surface, the `llm-pi-ai/request-headers` waterfall, and
+that surface is identical in both lines: the hook signature
+`(request, headers, next) => Headers`, the `provider` / `model` / `sessionId` /
+`purpose` / `baseURL` fields of the request context, the loader row shape
+(`id`, `name`, `config`), the `dsh.bundle.patch` manifest field, and the
+disposer an event registration returns.
+
+The two lines are a union rather than one open range on purpose. A lower bound
+that carries a prerelease only admits prereleases of that same version tuple,
+so `>=0.2.2-rc.5 <0.4.0` would accept `0.3.0` but reject `0.3.0-rc.1`; each
+line therefore needs its own comparator with the prerelease it supports.
+
 ## Behaviour
 
 - Sets `originator: codex_cli_rs` and one `x-codex-window-id` per request.
