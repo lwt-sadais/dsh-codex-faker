@@ -78,6 +78,24 @@ const noOriginatorRun = run(noOriginator.handler, { provider: 'codex', sessionId
 assert.equal(noOriginatorRun.headers.get('originator'), null, 'empty originator must skip the identity header')
 assert.ok(noOriginatorRun.headers.get('x-codex-window-id'), 'fingerprint header still applies without an originator')
 
+// Provider ids are matched case-insensitively and by containment by default,
+// so a renamed route still receives the headers.
+const loose = mount({ mode: 'session', providers: ['codex'], header: 'x-codex-window-id' })
+for (const name of ['codex', 'codex2', 'Codex', 'my-codex', 'codex-astra']) {
+  assert.ok(run(loose.handler, { provider: name, sessionId: 'sess-alpha' }).headers.get('x-codex-window-id'), `default match must accept ${name}`)
+}
+for (const name of ['cpa', 'deepseek']) {
+  assert.equal(run(loose.handler, { provider: name, sessionId: 'sess-alpha' }).headers.get('x-codex-window-id'), null, `default match must skip ${name}`)
+}
+
+// Stricter opt-ins stay available.
+const prefix = mount({ mode: 'session', providers: ['codex'], header: 'x-codex-window-id', match: 'prefix' })
+assert.ok(run(prefix.handler, { provider: 'codex2' }).headers.get('x-codex-window-id'), 'prefix match accepts codex2')
+assert.equal(run(prefix.handler, { provider: 'my-codex' }).headers.get('x-codex-window-id'), null, 'prefix match rejects my-codex')
+
+const exact = mount({ mode: 'session', providers: ['codex'], header: 'x-codex-window-id', match: 'exact' })
+assert.equal(run(exact.handler, { provider: 'codex2' }).headers.get('x-codex-window-id'), null, 'exact match rejects codex2')
+
 // Missing sessionId still yields a well-formed id.
 const bare = run(session.handler, { provider: 'codex' })
 assert.match(bare.headers.get('x-codex-window-id'), /^[0-9a-f-]{36}$/, 'missing session id falls back to a random uuid')
@@ -90,4 +108,4 @@ assert.throws(() => apply({ on: () => () => {} }, { header: '' }), /header must 
 session.disposer()
 assert.equal(session.isDisposed(), true, 'apply must return a working disposer')
 
-console.log('smoke: 12 assertions passed')
+console.log('smoke: 18 assertions passed')

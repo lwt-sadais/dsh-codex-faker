@@ -3,8 +3,9 @@
 # The row pairs an `originator` naming a known Codex client with a per-session
 # `x-codex-window-id`, because a Codex-backed gateway checks both: an unknown
 # originator is refused, and so is a request carrying no `x-codex-*` header.
-# Edit `config` to change the header names, the targeted providers, or the
-# variation granularity; see README.md for every field.
+# `providers` is matched case-insensitively by containment by default, so a
+# route named `codex2` also receives the headers; set `match: prefix` or
+# `match: exact` to tighten it. See README.md for every field.
 - insert:
     - id: context-window-id
       name: dsh-codex-window-id

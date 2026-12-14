@@ -27,14 +27,16 @@ hard-coded in a profile.
 - `value` pins one literal string, for debugging a gateway by hand.
 - `originator: ""` drops the identity header, for a gateway that only checks
   the fingerprint.
-- Only requests whose provider is listed in `providers` are touched. `["*"]`
-  targets every provider.
+- Only requests whose provider id matches `providers` are touched. Matching is
+  case-insensitive and, by default, by containment: `codex` also covers
+  `codex2`, `codex-astra`, and `my-codex`. `["*"]` targets every provider.
 
 ## Configuration
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `mode` | `session` \| `request` | `session` | Reuse one id per conversation, or generate one per request. |
+| `match` | `contains` \| `prefix` \| `exact` | `contains` | How a provider id is compared to `providers`. |
 | `header` | string | `x-codex-window-id` | Fingerprint header name to set. |
 | `originatorHeader` | string | `originator` | Identity header name to set. |
 | `originator` | string | `codex_cli_rs` | Identity value; empty string skips this header. |

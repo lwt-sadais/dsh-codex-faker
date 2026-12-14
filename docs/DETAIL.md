@@ -24,13 +24,15 @@ sub2api 之类中转）对每个请求独立检查两件事：
 - `mode: request` 改为每请求生成新 UUID。
 - `value` 非空时固定使用该字面值，便于手工排查。
 - `originator: ""` 关闭身份头，适用于只校验指纹的网关。
-- 只有 `providers` 里列出的 provider 会被处理，`["*"]` 表示全部。
+- 只有 provider id 命中 `providers` 的请求会被处理。匹配不区分大小写，默认按包含判定：
+  配 `codex` 时 `codex2`、`codex-astra`、`my-codex` 都会命中。`["*"]` 表示全部。
 
 ## 配置
 
 | 字段 | 类型 | 默认值 | 含义 |
 |---|---|---|---|
 | `mode` | `session` \| `request` | `session` | 每会话一个，还是每请求一个。 |
+| `match` | `contains` \| `prefix` \| `exact` | `contains` | provider id 与 `providers` 的比较方式。 |
 | `header` | string | `x-codex-window-id` | 指纹头名。 |
 | `originatorHeader` | string | `originator` | 身份头名。 |
 | `originator` | string | `codex_cli_rs` | 身份值；空字符串表示不写这个头。 |

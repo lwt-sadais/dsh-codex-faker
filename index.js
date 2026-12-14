@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto'
  */
 const DEFAULTS = Object.freeze({
   mode: 'session',
+  match: 'contains',
   header: 'x-codex-window-id',
   originatorHeader: 'originator',
   originator: 'codex_cli_rs',
@@ -16,6 +17,9 @@ const DEFAULTS = Object.freeze({
 
 /** Accepted values of `mode`; `session` reuses one id per conversation. */
 const MODES = new Set(['session', 'request'])
+
+/** Accepted values of `match`; how a provider id is compared to `providers`. */
+const MATCHES = new Set(['contains', 'prefix', 'exact'])
 
 /**
  * Validate the row config and fold defaults in, so request handling never
@@ -29,6 +33,11 @@ function normalizeConfig(raw) {
   const mode = source.mode ?? DEFAULTS.mode
   if (typeof mode !== 'string' || !MODES.has(mode)) {
     throw new Error(`mode must be one of ${[...MODES].join(', ')}; got ${JSON.stringify(mode)}`)
+  }
+
+  const match = source.match ?? DEFAULTS.match
+  if (typeof match !== 'string' || !MATCHES.has(match)) {
+    throw new Error(`match must be one of ${[...MATCHES].join(', ')}; got ${JSON.stringify(match)}`)
   }
 
   const header = source.header ?? DEFAULTS.header
@@ -63,18 +72,28 @@ function normalizeConfig(raw) {
     throw new Error('value must be a string')
   }
 
-  return { mode, header, originatorHeader, originator, providers, salt, value }
+  return { mode, match, header, originatorHeader, originator, providers, salt, value }
 }
 
 /**
  * Whether this request belongs to a provider the row targets.
+ * Provider ids are matched case-insensitively; `contains` is the default so a
+ * route named `codex2` or `my-codex` still receives the headers.
  * @param request - the header context pi-ai hands to the waterfall.
- * @param providers - configured provider ids; `*` matches every request.
+ * @param settings - resolved row settings.
  * @returns whether the headers should be set on this request.
  */
-function targetsProvider(request, providers) {
+function targetsProvider(request, settings) {
+  const providers = settings.providers
   if (providers.includes('*')) return true
-  return typeof request?.provider === 'string' && providers.includes(request.provider)
+  if (typeof request?.provider !== 'string') return false
+  const name = request.provider.toLowerCase()
+  return providers.some((entry) => {
+    const needle = entry.toLowerCase()
+    if (settings.match === 'exact') return name === needle
+    if (settings.match === 'prefix') return name.startsWith(needle)
+    return name.includes(needle)
+  })
 }
 
 /**
@@ -118,7 +137,7 @@ function resolveValue(request, settings) {
 export function apply(ctx, config) {
   const settings = normalizeConfig(config)
   return ctx.on('llm-pi-ai/request-headers', (request, headers, next) => {
-    if (targetsProvider(request, settings.providers)) {
+    if (targetsProvider(request, settings)) {
       if (settings.originator !== '') {
         headers.set(settings.originatorHeader, settings.originator)
       }

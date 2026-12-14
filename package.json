@@ -1,8 +1,8 @@
 {
   "name": "dsh-codex-window-id",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "Adds a Codex originator and a per-session x-codex-window-id header to OpenAI Responses routes, so Codex-shaped upstreams accept any client.",
+  "description": "Adds a Codex originator and a per-session x-codex-window-id header to matching OpenAI Responses routes, so Codex-shaped upstreams accept any client.",
   "license": "MIT",
   "type": "module",
   "exports": {
