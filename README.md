@@ -1,4 +1,4 @@
-# dsh-codex-window-id
+# dsh-codex-faker
 
 A Codex-backed gateway — OpenAI's own `chatgpt.com/backend-api/codex`, or a
 relay shaped like it such as sub2api with a client allowlist — checks two

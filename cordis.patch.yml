@@ -1,4 +1,4 @@
-# dsh-codex-window-id — one Host row.
+# dsh-codex-faker — one Host row.
 #
 # The row pairs an `originator` naming a known Codex client with a per-session
 # `x-codex-window-id`, because a Codex-backed gateway checks both: an unknown
@@ -8,7 +8,7 @@
 # `match: exact` to tighten it. See README.md for every field.
 - insert:
     - id: context-window-id
-      name: dsh-codex-window-id
+      name: dsh-codex-faker
       config:
         mode: session
         header: x-codex-window-id
