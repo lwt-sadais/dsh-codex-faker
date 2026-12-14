@@ -7,7 +7,7 @@
 # route named `codex2` also receives the headers; set `match: prefix` or
 # `match: exact` to tighten it. See README.md for every field.
 - insert:
-    - id: context-window-id
+    - id: codex-faker
       name: dsh-codex-faker
       config:
         mode: session
