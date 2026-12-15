@@ -6,9 +6,11 @@ import { apply } from '../index.js'
  * Capture the waterfall handler this plugin registers, so a test can drive it
  * the way the pi-ai adapter does.
  * @param config - row config passed to the plugin.
+ * @param llm - optional fake LLM service exposed through `ctx.get('llm')`.
+ * @param exposeGet - whether the fake context exposes the optional service lookup.
  * @returns the captured handler plus the disposer the plugin returned.
  */
-function mount(config) {
+function mount(config, llm, exposeGet = true) {
   let handler
   let disposed = false
   const ctx = {
@@ -17,6 +19,12 @@ function mount(config) {
       handler = callback
       return () => { disposed = true }
     },
+  }
+  if (exposeGet) {
+    ctx.get = (service) => {
+      assert.equal(service, 'llm', 'display-name lookup must request the LLM service')
+      return llm
+    }
   }
   const disposer = apply(ctx, config)
   assert.equal(typeof handler, 'function', 'plugin must register one handler')
@@ -97,6 +105,122 @@ assert.equal(run(prefix.handler, { provider: 'my-codex' }).headers.get('x-codex-
 const exact = mount({ mode: 'session', providers: ['codex'], header: 'x-codex-window-id', match: 'exact' })
 assert.equal(run(exact.handler, { provider: 'codex2' }).headers.get('x-codex-window-id'), null, 'exact match rejects codex2')
 
+// A provider whose id misses the list still matches through its current display name.
+const providerDirectory = [{ id: 'supapi', name: 'codex' }]
+const byDisplayName = mount(
+  { mode: 'session', providers: ['codex'], header: 'x-codex-window-id' },
+  { listProviders: () => providerDirectory },
+)
+const displayHit = run(byDisplayName.handler, { provider: 'supapi', sessionId: 'sess-alpha' })
+assert.equal(
+  displayHit.headers.get('x-codex-window-id'),
+  first.headers.get('x-codex-window-id'),
+  'display-name fallback must reuse the session-derived id',
+)
+assert.equal(displayHit.headers.get('originator'), 'codex_cli_rs', 'display-name fallback must add the originator')
+assert.equal(displayHit.returned, displayHit.downstream, 'display-name fallback must pass the waterfall through')
+
+// The display-name fallback applies trimming and case folding to both sides,
+// but only exact equality counts.
+const trimmedName = mount(
+  { providers: [' codex '] },
+  { listProviders: () => [{ id: 'supapi', name: '  CoDeX  ' }] },
+)
+assert.ok(
+  run(trimmedName.handler, { provider: 'supapi' }).headers.get('x-codex-window-id'),
+  'display-name fallback must trim and ignore case on both sides',
+)
+for (const name of ['codex2', 'Codex 备用', '非 Codex', '']) {
+  const candidate = mount(
+    { providers: ['codex'] },
+    { listProviders: () => [{ id: 'supapi', name }] },
+  )
+  assert.equal(
+    run(candidate.handler, { provider: 'supapi' }).headers.get('x-codex-window-id'),
+    null,
+    `display-name fallback must require an exact match; got "${name}"`,
+  )
+}
+
+// The fallback follows the requested provider id, never another entry's name.
+const otherRoute = mount(
+  { providers: ['codex'] },
+  { listProviders: () => [{ id: 'other', name: 'codex' }] },
+)
+assert.equal(
+  run(otherRoute.handler, { provider: 'supapi' }).headers.get('x-codex-window-id'),
+  null,
+  'display-name fallback must use the directory entry with the requested provider id',
+)
+
+// A provider id hit wins without consulting the display-name directory.
+let directoryLookups = 0
+const idFirst = mount(
+  { providers: ['codex'] },
+  {
+    listProviders: () => {
+      directoryLookups += 1
+      return [{ id: 'codex2', name: 'unrelated' }]
+    },
+  },
+)
+assert.ok(
+  run(idFirst.handler, { provider: 'codex2' }).headers.get('x-codex-window-id'),
+  'provider id matching must still accept codex2',
+)
+assert.equal(directoryLookups, 0, 'provider id hits must not consult the display-name directory')
+
+// `match` describes provider ids; display names always stay exact.
+const exactById = mount(
+  { providers: ['codex'], match: 'exact' },
+  { listProviders: () => [{ id: 'codex2', name: 'codex' }] },
+)
+assert.ok(
+  run(exactById.handler, { provider: 'codex2' }).headers.get('x-codex-window-id'),
+  'display-name fallback must remain exact when provider-id matching is exact',
+)
+
+// The directory is read per request, so a rename or directory failure never
+// leaves stale matching state or breaks the waterfall chain.
+const dynamic = mount(
+  { providers: ['codex'] },
+  { listProviders: () => providerDirectory },
+)
+assert.ok(run(dynamic.handler, { provider: 'supapi' }).headers.get('x-codex-window-id'), 'directory name must match')
+providerDirectory[0].name = 'unrelated'
+assert.equal(
+  run(dynamic.handler, { provider: 'supapi' }).headers.get('x-codex-window-id'),
+  null,
+  'a renamed provider must stop matching on the next request',
+)
+providerDirectory[0].name = 'CODEX'
+assert.ok(
+  run(dynamic.handler, { provider: 'supapi' }).headers.get('x-codex-window-id'),
+  'display-name lookup must not be cached',
+)
+
+const brokenLookup = mount(
+  { providers: ['codex'] },
+  { listProviders: () => { throw new Error('directory unavailable') } },
+)
+const brokenRun = run(brokenLookup.handler, { provider: 'supapi' })
+assert.equal(brokenRun.headers.get('x-codex-window-id'), null, 'directory failures must keep id-only matching')
+assert.equal(brokenRun.returned, brokenRun.downstream, 'directory failures must still continue the waterfall')
+
+// Older DSH builds may not expose `ctx.get` or the provider listing at all.
+const noGet = mount({ providers: ['codex'] }, undefined, false)
+assert.equal(
+  run(noGet.handler, { provider: 'supapi' }).headers.get('x-codex-window-id'),
+  null,
+  'a context without service lookup must retain id-only matching',
+)
+const noService = mount({ providers: ['codex'] })
+assert.equal(
+  run(noService.handler, { provider: 'supapi' }).headers.get('x-codex-window-id'),
+  null,
+  'a missing LLM service must retain id-only matching',
+)
+
 // Missing sessionId still yields a well-formed id.
 const bare = run(session.handler, { provider: 'codex' })
 assert.match(bare.headers.get('x-codex-window-id'), /^[0-9a-f-]{36}$/, 'missing session id falls back to a random uuid')
@@ -117,4 +241,4 @@ const engineRange = manifest.engines?.dsh ?? ''
 const declaredLines = engineRange.split('||').map(part => part.trim()).sort()
 assert.deepEqual(declaredLines, ['^0.2.2-rc.5', '^0.3.0-rc.1'], `engines.dsh must declare both supported DSH lines; got ${JSON.stringify(engineRange)}`)
 
-console.log('smoke: 20 assertions passed')
+console.log('smoke: passed')

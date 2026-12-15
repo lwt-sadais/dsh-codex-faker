@@ -21,12 +21,14 @@ hard-coded in a profile.
 
 `engines.dsh` is `^0.2.2-rc.5 || ^0.3.0-rc.1`, so one build serves both the
 0.2.2 line from `0.2.2-rc.5` up and the 0.3.0 line from `0.3.0-rc.1` up. The
-plugin touches one DSH surface, the `llm-pi-ai/request-headers` waterfall, and
-that surface is identical in both lines: the hook signature
+plugin adds headers through one DSH surface, the `llm-pi-ai/request-headers`
+waterfall, and that surface is identical in both lines: the hook signature
 `(request, headers, next) => Headers`, the `provider` / `model` / `sessionId` /
 `purpose` / `baseURL` fields of the request context, the loader row shape
 (`id`, `name`, `config`), the `dsh.bundle.patch` manifest field, and the
-disposer an event registration returns.
+disposer an event registration returns. Display-name matching reads the
+optional `llm.listProviders()` directory; when the service or listing is
+unavailable, the plugin keeps provider-id-only matching.
 
 The two lines are a union rather than one open range on purpose. A lower bound
 that carries a prerelease only admits prereleases of that same version tuple,
@@ -43,20 +45,28 @@ line therefore needs its own comparator with the prerelease it supports.
 - `value` pins one literal string, for debugging a gateway by hand.
 - `originator: ""` drops the identity header, for a gateway that only checks
   the fingerprint.
-- Only requests whose provider id matches `providers` are touched. Matching is
-  case-insensitive and, by default, by containment: `codex` also covers
-  `codex2`, `codex-astra`, and `my-codex`. `["*"]` targets every provider.
+- Requests are matched by provider id first. Id matching is case-insensitive
+  and, by default, by containment: `codex` also covers `codex2`, `codex-astra`,
+  and `my-codex`.
+- If no provider id matches, the provider's current display name is read from
+  `llm.listProviders()` and compared with `providers` after trimming and
+  ignoring case. This fallback always uses exact equality, regardless of
+  `match`, so a route with id `supapi` and `displayName: codex` is targeted by
+  the default list, while display names such as `Codex 备用` are not. Display
+  names are read per request; a failed lookup leaves the header chain running
+  with provider-id matching only.
+- `["*"]` targets every provider.
 
 ## Configuration
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `mode` | `session` \| `request` | `session` | Reuse one id per conversation, or generate one per request. |
-| `match` | `contains` \| `prefix` \| `exact` | `contains` | How a provider id is compared to `providers`. |
+| `match` | `contains` \| `prefix` \| `exact` | `contains` | How a provider id is compared to `providers`; display names always use exact matching. |
 | `header` | string | `x-codex-window-id` | Fingerprint header name to set. |
 | `originatorHeader` | string | `originator` | Identity header name to set. |
 | `originator` | string | `codex_cli_rs` | Identity value; empty string skips this header. |
-| `providers` | string[] | `["codex"]` | Provider ids to target; `["*"]` targets all. |
+| `providers` | string[] | `["codex"]` | Provider ids and display-name targets; `["*"]` targets all. |
 | `salt` | string | `""` | Namespaces the derivation, so two profiles never share ids. |
 | `value` | string | `""` | Non-empty pins this literal value and ignores `mode`. |
 

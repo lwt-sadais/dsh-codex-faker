@@ -97,6 +97,35 @@ function targetsProvider(request, settings) {
 }
 
 /**
+ * Fall back to a provider's current display name when its id misses the row's
+ * provider list. Display names always use trimmed, case-insensitive exact
+ * matching, so partial labels such as "Codex 备用" do not capture traffic.
+ * @param request - the header context pi-ai hands to the waterfall.
+ * @param settings - resolved row settings.
+ * @param ctx - the plugin context used to read the optional LLM provider directory.
+ * @returns whether the provider's display name matches a configured entry.
+ */
+function matchesDisplayName(request, settings, ctx) {
+  if (typeof request?.provider !== 'string' || typeof ctx?.get !== 'function') return false
+
+  let providers
+  try {
+    const llm = ctx.get('llm')
+    if (typeof llm?.listProviders !== 'function') return false
+    providers = llm.listProviders()
+  } catch {
+    return false
+  }
+  if (!Array.isArray(providers)) return false
+
+  const provider = providers.find(entry => entry?.id === request.provider)
+  if (typeof provider?.name !== 'string') return false
+  const displayName = provider.name.trim().toLowerCase()
+  if (displayName === '') return false
+  return settings.providers.some(entry => entry.trim().toLowerCase() === displayName)
+}
+
+/**
  * Derive a stable RFC 4122 version-4-shaped UUID from a seed, so the same
  * conversation always maps to the same id without keeping state.
  * @param seed - the value to derive from, already namespaced by the salt.
@@ -137,7 +166,7 @@ function resolveValue(request, settings) {
 export function apply(ctx, config) {
   const settings = normalizeConfig(config)
   return ctx.on('llm-pi-ai/request-headers', (request, headers, next) => {
-    if (targetsProvider(request, settings)) {
+    if (targetsProvider(request, settings) || matchesDisplayName(request, settings, ctx)) {
       if (settings.originator !== '') {
         headers.set(settings.originatorHeader, settings.originator)
       }
